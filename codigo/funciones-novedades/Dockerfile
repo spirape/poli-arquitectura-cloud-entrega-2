@@ -1,0 +1,13 @@
+# Imagen única para las tres funciones. El pipeline la publica en Artifact
+# Registry con un tag inmutable (sha del commit) y Terraform la referencia.
+FROM python:3.12-slim
+ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+COPY *.py ./
+# Usuario sin privilegios dentro del contenedor.
+RUN useradd --uid 10001 --no-create-home app
+USER 10001
+# FUNCTION_TARGET la fija cada servicio de Cloud Run (recibir_novedad, ...).
+CMD exec functions-framework --target="${FUNCTION_TARGET}" --port="${PORT:-8080}"

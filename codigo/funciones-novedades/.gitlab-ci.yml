@@ -1,0 +1,32 @@
+# Pipeline del repositorio de funciones: pruebas -> imagen -> despliegue en dev.
+# Autenticación en GCP por Workload Identity Federation (sin llaves), igual que
+# el pipeline de infraestructura de la Entrega 1.
+stages: [test, build, deploy]
+
+pruebas:
+  stage: test
+  image: python:3.12-slim
+  script:
+    - pip install -r requirements.txt pytest
+    - python -m pytest -v tests
+
+imagen:
+  stage: build
+  image: google/cloud-sdk:slim
+  script:
+    # Tag inmutable: el sha corto del commit. Nunca "latest".
+    - gcloud builds submit --project="$PROYECTO" --tag="us-east1-docker.pkg.dev/$PROYECTO/funciones/funciones-novedades:$CI_COMMIT_SHORT_SHA" .
+  rules: [{ if: '$CI_COMMIT_BRANCH == "main"' }]
+
+desplegar-dev:
+  stage: deploy
+  image: google/cloud-sdk:slim
+  script:
+    # Nueva revisión de cada función con la misma imagen; Terraform ignora el
+    # campo image (lifecycle), así que no hay drift entre ambos pipelines.
+    - for s in fn-ingesta-novedades fn-aprovisionador fn-barrido-pendientes; do
+        gcloud run deploy "$s" --project="$PROYECTO" --region=us-east1
+          --image="us-east1-docker.pkg.dev/$PROYECTO/funciones/funciones-novedades:$CI_COMMIT_SHORT_SHA";
+      done
+  environment: dev
+  rules: [{ if: '$CI_COMMIT_BRANCH == "main"' }]

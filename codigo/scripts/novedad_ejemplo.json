@@ -1,0 +1,11 @@
+{
+  "id_novedad": "8a1f6c2e-3b4d-4e5f-9a6b-7c8d9e0f1a2b",
+  "tipo": "ALTA",
+  "documento": "0000000000",
+  "nombres": "Persona",
+  "apellidos": "Deprueba Uno",
+  "correo_personal": "persona.prueba@example.com",
+  "sede": "sede-03",
+  "tipo_integrante": "instructor",
+  "fecha_novedad": "2026-12-01T08:00:00-05:00"
+}

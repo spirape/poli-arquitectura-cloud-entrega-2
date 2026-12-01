@@ -1,0 +1,16 @@
+{
+  "severity": "WARNING",
+  "message": "Error transitorio; Pub/Sub reintentará",
+  "evento": "novedad.reintento",
+  "servicio": "local",
+  "revision": "local",
+  "ts": "2026-11-29T20:46:17Z",
+  "logging.googleapis.com/labels": {
+    "flujo": "novedades",
+    "evento": "novedad.reintento"
+  },
+  "error": "workspace_503",
+  "id_novedad": "6ab442c0-923a-43e0-b2ef-4e53c6297488",
+  "id_mensaje": "1",
+  "intento_pubsub": 1
+}

@@ -1,0 +1,10 @@
+tests/test_flujo.py::test_firma_invalida_responde_401 PASSED             [ 11%]
+tests/test_flujo.py::test_firma_vencida_responde_401 PASSED              [ 22%]
+tests/test_flujo.py::test_validacion_responde_400 PASSED                 [ 33%]
+tests/test_flujo.py::test_ingesta_idempotente_publica_una_sola_vez PASSED [ 44%]
+tests/test_flujo.py::test_entrega_duplicada_no_repite_el_alta PASSED     [ 55%]
+tests/test_flujo.py::test_error_transitorio_hace_nack_y_luego_completa PASSED [ 66%]
+tests/test_flujo.py::test_error_permanente_hace_ack_y_marca_fallida PASSED [ 77%]
+tests/test_flujo.py::test_retiro_usa_el_correo_del_alta_y_alta_tardia_se_descarta PASSED [ 88%]
+tests/test_flujo.py::test_barrido_publica_las_que_quedaron_recibidas PASSED [100%]
+============================== 9 passed in 0.47s ===============================
