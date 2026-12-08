@@ -75,7 +75,7 @@ jobs:
           pip install pip-audit==2.*
           pip-audit --require-hashes --disable-pip -r $APP_DIR/requirements.lock
       - name: Trivy (dependencias, secretos y configuración IaC/Dockerfile)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0 (fijado por SHA)
         with:
           scan-type: fs
           scan-ref: .
@@ -102,7 +102,7 @@ jobs:
       - name: docker build (base por digest, dependencias con hash)
         run: docker build -t funciones-novedades:${{ github.sha }} $APP_DIR
       - name: Trivy sobre la imagen
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0 (fijado por SHA)
         with:
           image-ref: funciones-novedades:${{ github.sha }}
           severity: HIGH,CRITICAL
