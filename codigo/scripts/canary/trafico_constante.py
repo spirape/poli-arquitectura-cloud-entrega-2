@@ -35,7 +35,7 @@ def enviar(url, secreto, i):
         "id_novedad": str(uuid.uuid4()), "tipo": "ALTA", "documento": f"77{i:08d}",
         "nombres": f"Canary{i}", "apellidos": "Prueba Trafico",
         "correo_personal": f"canary{i}@example.com", "sede": f"sede-{i % 8 + 1:02d}",
-        "tipo_integrante": "alumno", "fecha_novedad": time.strftime("%Y-%m-%dT%H:%M:%S-05:00")},
+        "tipo_integrante": ("instructor", "salvavidas", "administrativo", "alumno-alto-rendimiento")[i % 4], "fecha_novedad": time.strftime("%Y-%m-%dT%H:%M:%S-05:00")},
         separators=(",", ":")).encode()
     fecha = str(int(time.time()))
     firma = hmac.new(secreto, fecha.encode() + b"." + cuerpo, hashlib.sha256).hexdigest()

@@ -47,7 +47,7 @@ def encolar(n):
     for i in range(n):
         nov = {"id_novedad": str(uuid.uuid4()), "tipo": "ALTA", "documento": f"55{random.randint(0, 99999999):08d}",
                "nombres": f"Enlace{i}", "apellidos": "Prueba Caida", "correo_personal": f"enlace{i}@example.com",
-               "sede": f"sede-{i % 8 + 1:02d}", "tipo_integrante": "alumno",
+               "sede": f"sede-{i % 8 + 1:02d}", "tipo_integrante": ("instructor", "salvavidas", "administrativo", "alumno-alto-rendimiento")[i % 4],
                "fecha_novedad": time.strftime("%Y-%m-%dT%H:%M:%S-05:00")}
         tmp = os.path.join(COLA, "pendientes", nov["id_novedad"] + ".tmp")
         with open(tmp, "w") as f:
