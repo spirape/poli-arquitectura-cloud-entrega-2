@@ -6,4 +6,4 @@ google-api-python-client==2.*   # Admin SDK · Directory API
 google-auth==2.*                # credenciales de la identidad adjunta (sin llaves)
 psycopg[binary]==3.2.*          # PostgreSQL 15 (Cloud SQL, IP privada)
 psycopg-pool==3.2.*             # pool de conexiones acotado por instancia
-redis==5.*                      # límite de tasa por cliente en Memorystore
+redis==8.*                      # límite de tasa por cliente en Memorystore
