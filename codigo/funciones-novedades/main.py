@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 
 import functions_framework
 
+import fallas
 import limitador
 import publicador
 import repositorio as repo
@@ -42,6 +43,9 @@ def recibir_novedad(request):
         return _json({"error": "no_encontrado"}, 404)
     if (request.content_length or 0) > TAMANO_MAXIMO:
         return _json({"error": "cuerpo_demasiado_grande"}, 413)
+    if fallas.aplicar():                             # solo en la revisión de prueba del canary
+        log("ERROR", "falla.simulada", "Falla inyectada (FALLA_SIMULADA)", traza)
+        return _json({"error": "no_disponible"}, 503)
 
     cuerpo = request.get_data(cache=True)
     cliente = request.headers.get("X-Poli-Cliente")
@@ -77,7 +81,7 @@ def recibir_novedad(request):
         return _json({"id_novedad": nov.id_novedad, "estado": estado, "duplicada": True}, 200)
 
     try:
-        id_mensaje = publicador.publicar(nov.id_novedad, nov.tipo)
+        id_mensaje = publicador.publicar(nov.id_novedad, nov.tipo, traza=traza)
         repo.marcar_publicada(nov.id_novedad, id_mensaje)
         estado = "PUBLICADA"
     except ErrorTransitorio as e:
@@ -100,7 +104,10 @@ def procesar_novedad(request):
     sobre = request.get_json(silent=True) or {}
     mensaje = sobre.get("message", {})
     intento_pubsub = sobre.get("deliveryAttempt")   # presente porque hay DLQ configurada
-    traza = traza_desde_cabecera(request.headers.get("X-Cloud-Trace-Context"))
+    # Trazabilidad de extremo a extremo: la ingesta publica su traza como atributo
+    # del mensaje; si viene, se usa en vez de la traza nueva que abre la entrega push.
+    traza = (mensaje.get("attributes") or {}).get("traza") or \
+        traza_desde_cabecera(request.headers.get("X-Cloud-Trace-Context"))
     inicio = time.monotonic()
     try:
         datos = json.loads(base64.b64decode(mensaje.get("data", "")) or b"{}")

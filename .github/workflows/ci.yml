@@ -1,0 +1,110 @@
+# Integración continua (Entrega 3): pipeline como código.
+# Corre en cada push y pull request, y lo reutiliza el pipeline de despliegue
+# (cd.yml) como compuerta: si una etapa falla, no se construye ni despliega nada.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_DIR: codigo/funciones-novedades
+  TF_DIR: codigo/infraestructura-terraform
+
+jobs:
+  pruebas:
+    name: Pruebas unitarias (pytest)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependencias exactas con hash (las mismas de la imagen)
+        run: pip install --require-hashes --no-deps -r $APP_DIR/requirements.lock && pip install pytest==8.*
+      - name: pytest
+        run: |
+          python -m pytest -v $APP_DIR/tests codigo/scripts/canary 2>&1 | tee pytest.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidencia-pytest
+          path: pytest.txt
+
+  terraform:
+    name: Terraform fmt y validate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+      - name: terraform fmt -check
+        run: terraform fmt -check -recursive -diff $TF_DIR
+      - name: terraform validate (cada módulo base)
+        run: |
+          set -e
+          for d in $TF_DIR/Modulos-base/*/v*; do
+            echo "::group::$d"
+            terraform -chdir="$d" init -backend=false -input=false -no-color >/dev/null
+            terraform -chdir="$d" validate -no-color
+            echo "::endgroup::"
+          done
+
+  seguridad:
+    name: DevSecOps (pip-audit, Trivy, gitleaks, conftest)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # gitleaks revisa TODO el historial, no solo el último commit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Escaneo de dependencias (pip-audit)
+        run: |
+          pip install pip-audit==2.*
+          pip-audit --require-hashes --disable-pip -r $APP_DIR/requirements.lock
+      - name: Trivy (dependencias, secretos y configuración IaC/Dockerfile)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+      - name: Secretos en el historial (gitleaks)
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar xz gitleaks
+          ./gitleaks git . --redact --no-banner -v
+      - name: Políticas como código (conftest / OPA)
+        run: |
+          curl -sSL https://github.com/open-policy-agent/conftest/releases/download/v0.56.0/conftest_0.56.0_Linux_x86_64.tar.gz | tar xz conftest
+          ./conftest verify -p politicas/terraform
+          ./conftest test --parser hcl2 -p politicas/terraform $(find $TF_DIR -name '*.tf')
+
+  imagen:
+    name: Build reproducible y escaneo de la imagen
+    runs-on: ubuntu-24.04
+    needs: [pruebas]
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker build (base por digest, dependencias con hash)
+        run: docker build -t funciones-novedades:${{ github.sha }} $APP_DIR
+      - name: Trivy sobre la imagen
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: funciones-novedades:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true

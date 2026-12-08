@@ -75,7 +75,8 @@ def entorno(monkeypatch):
     repo = RepoFalso()
     publicados, llamadas = [], []
     monkeypatch.setattr(main, "repo", repo)
-    monkeypatch.setattr(main.publicador, "publicar", lambda i, t: publicados.append(i) or f"m-{len(publicados)}")
+    monkeypatch.setattr(main.publicador, "publicar",
+                        lambda i, t, traza=None: publicados.append(i) or f"m-{len(publicados)}")
     monkeypatch.setattr(main.limitador, "permitir", lambda c: (True, 0))
 
     def crear(nov, h):
@@ -96,9 +97,9 @@ def post_firmado(cuerpo: dict, secreto=b"secreto-de-prueba", fecha=None):
         return main.recibir_novedad(flask.request)
 
 
-def push(id_novedad, intento=1):
+def push(id_novedad, intento=1, atributos=None):
     sobre = {"message": {"data": base64.b64encode(json.dumps({"id_novedad": id_novedad}).encode()).decode(),
-                         "messageId": "1"}, "deliveryAttempt": intento}
+                         "messageId": "1", "attributes": atributos or {}}, "deliveryAttempt": intento}
     with app.test_request_context("/", method="POST", json=sobre):
         return main.procesar_novedad(flask.request)
 
@@ -176,10 +177,45 @@ def test_retiro_usa_el_correo_del_alta_y_alta_tardia_se_descarta(entorno):
 def test_barrido_publica_las_que_quedaron_recibidas(entorno, monkeypatch):
     repo, publicados, _ = entorno
     n = novedad()
-    monkeypatch.setattr(main.publicador, "publicar", lambda i, t: (_ for _ in ()).throw(ErrorTransitorio("pubsub")))
+    monkeypatch.setattr(main.publicador, "publicar", lambda i, t, traza=None: (_ for _ in ()).throw(ErrorTransitorio("pubsub")))
     assert post_firmado(n)[1] == 202                  # aceptada aunque Pub/Sub falló
     assert repo.estado(n["id_novedad"]) == "RECIBIDA"
     monkeypatch.setattr(main.publicador, "publicar", lambda i, t: publicados.append(i) or "m-1")
     with app.test_request_context("/", method="POST"):
         main.barrer_pendientes(flask.request)
     assert repo.estado(n["id_novedad"]) == "PUBLICADA"
+
+
+# --- Entrega 3 ------------------------------------------------------------------
+def test_sin_falla_simulada_responde_normal(entorno, monkeypatch):
+    monkeypatch.delenv("FALLA_SIMULADA", raising=False)
+    assert post_firmado(novedad())[1] == 202
+
+
+def test_falla_simulada_de_error_responde_503(entorno, monkeypatch):
+    monkeypatch.setenv("FALLA_SIMULADA", "error:1.0")
+    _, publicados, _ = entorno
+    assert post_firmado(novedad())[1] == 503
+    assert publicados == []                            # la versión defectuosa no publica nada
+
+
+def test_falla_simulada_de_latencia_solo_demora(entorno, monkeypatch):
+    esperas = []
+    monkeypatch.setenv("FALLA_SIMULADA", "latencia:1500")
+    assert main.fallas.aplicar(dormir=esperas.append) is False
+    assert esperas == [1.5]
+
+
+def test_falla_simulada_mal_escrita_se_ignora(monkeypatch):
+    monkeypatch.setenv("FALLA_SIMULADA", "error:mucho")
+    assert main.fallas.aplicar() is False
+
+
+def test_la_traza_de_la_ingesta_viaja_al_aprovisionador(entorno, monkeypatch, capsys):
+    n = novedad()
+    post_firmado(n)
+    traza = "projects/pagina-gws-dev/traces/abc123"
+    assert push(n["id_novedad"], atributos={"traza": traza})[1] == 204
+    lineas = [json.loads(l) for l in capsys.readouterr().out.splitlines() if l.startswith("{")]
+    completada = [l for l in lineas if l["evento"] == "novedad.completada"][-1]
+    assert completada["logging.googleapis.com/trace"] == traza

@@ -1,3 +1,4 @@
+# Rangos de versión (fuente). La imagen instala requirements.lock (versiones exactas con hash).
 # Dependencias de las tres funciones (una sola imagen, tres puntos de entrada).
 functions-framework==3.*        # adaptador HTTP de Cloud Run functions
 google-cloud-pubsub==2.*        # publicación de eventos

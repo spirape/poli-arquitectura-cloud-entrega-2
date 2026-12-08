@@ -1,0 +1,12 @@
+# Escaneo y actualización continua de dependencias (Entrega 3).
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /codigo/funciones-novedades
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directory: /codigo/funciones-novedades
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

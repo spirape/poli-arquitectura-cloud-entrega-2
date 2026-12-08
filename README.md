@@ -1,38 +1,32 @@
-# Código de la Entrega 2 — flujo serverless de novedades
+# Portal de cuentas · flujo serverless de novedades (proyecto integrador)
 
-Estructura pensada como los repositorios reales del proyecto (ver documento, secciones 1.5 y 1.6):
+Proyecto académico (Construcción de Software Cloud). Caso ficticio: escuela de
+natación `polinatacion.test.co`. Todos los datos del repositorio son de prueba.
 
-```
-codigo/
-├── funciones-novedades/          # repositorio de la aplicación (Python 3.12, Functions Framework)
-│   ├── main.py                   # recibir_novedad · procesar_novedad · barrer_pendientes
-│   ├── seguridad.py              # firma HMAC-SHA256 con ventana de 5 min y rotación
-│   ├── modelo.py                 # contrato del evento "novedad" v1 y validación
-│   ├── repositorio.py            # Cloud SQL: idempotencia (ON CONFLICT) y lease
-│   ├── publicador.py             # Pub/Sub, patrón claim check
-│   ├── workspace.py              # Admin SDK Directory API, operaciones idempotentes
-│   ├── limitador.py              # límite de tasa por cliente en Memorystore
-│   ├── registro.py               # logs JSON para Cloud Logging, sin datos personales
-│   ├── errores.py                # transitorio (reintentar) vs permanente (no reintentar)
-│   ├── esquema.sql               # tabla novedad + permisos mínimos en la base
-│   ├── Dockerfile  requirements.txt  .gitlab-ci.yml
-│   └── tests/                    # pruebas unitarias locales (sin GCP)
-├── infraestructura-terraform/    # se suma al repositorio de la Entrega 1
-│   ├── Modulos-base/
-│   │   ├── cloud-run/v1.1/       # v1.0 queda intacta
-│   │   ├── pubsub-eventos/v1.0/
-│   │   ├── cloud-scheduler/v1.0/
-│   │   └── monitoreo-eventos/v1.0/
-│   └── Plantillas/portal-cuentas/v1.1/   # eventos.tf, ilb.tf, variables-eventos.tf, ambientes/dev.tfvars
-└── scripts/                      # enviar_novedad.sh, carga_temporada.py, reprocesar_dlq.sh
-```
+| Entrega | Qué agrega | Dónde |
+|---|---|---|
+| 1 | Diseño de la arquitectura e IaC (módulos base y plantillas por ambiente) | documento de la Entrega 1 |
+| 2 | Flujo serverless y orientado a eventos (Cloud Run, Pub/Sub, DLQ, Cloud SQL) | `codigo/` (ver `codigo/README.md`) |
+| 3 | Entrega continua, canary con rollback automático, SLO y DevSecOps | `.github/`, `politicas/`, `codigo/scripts/canary/`, `codigo/scripts/resiliencia/`, módulos v1.2 |
 
-Nada de esto está desplegado todavía. Verificaciones hechas localmente:
+## Entrega 3 en el repositorio
 
-- `python -m pytest -v tests` → 9 pruebas aprobadas (Python 3.13 local, sin GCP).
-- `terraform validate` de los cuatro módulos y de la plantilla v1.1 (con sustitutos de los
-  módulos de la Entrega 1), proveedor hashicorp/google 6.50.0.
+- **CI** (`.github/workflows/ci.yml`): pytest, `terraform fmt`/`validate`,
+  pip-audit, Trivy (dependencias, secretos, IaC, imagen), gitleaks sobre todo el
+  historial y políticas como código con conftest/OPA (`politicas/terraform`).
+- **CD** (`.github/workflows/cd.yml`): autenticación por Workload Identity
+  Federation (sin llaves), build único y despliegue por digest, canary de la
+  ingesta 10 % → 50 % → 100 % con análisis de métricas de Cloud Monitoring y
+  rollback automático (`codigo/scripts/canary/`). Ejecución manual con
+  `falla_simulada` para probar el rollback con una revisión defectuosa.
+- **Build reproducible**: imagen base fijada por digest y dependencias exactas
+  con hash (`requirements.lock`); Dependabot propone actualizaciones.
+- **Terraform**: `cloud-run/v1.2` (el pipeline maneja tráfico e imagen),
+  `wif-github/v1.0`, `slo-avanzado/v1.0` (SLO de latencia, alertas de burn rate,
+  panel p50/p95/p99 por revisión) y la plantilla `portal-cuentas/v1.2`.
+- **Resiliencia**: `codigo/scripts/resiliencia/` simula la caída del enlace con
+  el centro de datos y un emisor con cola local que reintenta sin perder ni
+  duplicar novedades.
 
-Para desplegar en dev (cuando haya consola): publicar la imagen (`.gitlab-ci.yml`), cargar los valores
-de los secretos `hmac-academico-actual`, `hmac-academico-anterior` y `db-novedades-password`, aplicar
-`esquema.sql` y luego `terraform plan/apply` con `ambientes/dev.tfvars`.
+Ningún secreto vive en el repositorio: los valores están en Secret Manager y el
+pipeline no usa llaves de cuenta de servicio.

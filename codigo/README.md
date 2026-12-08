@@ -27,7 +27,9 @@ codigo/
 └── scripts/                      # enviar_novedad.sh, carga_temporada.py, reprocesar_dlq.sh
 ```
 
-Nada de esto está desplegado todavía. Verificaciones hechas localmente:
+Entrega 3: ver el `README.md` de la raíz (pipeline, canary y políticas).
+
+Estado de la Entrega 2 (1-dic-2026): Verificaciones hechas localmente:
 
 - `python -m pytest -v tests` → 9 pruebas aprobadas (Python 3.13 local, sin GCP).
 - `terraform validate` de los cuatro módulos y de la plantilla v1.1 (con sustitutos de los

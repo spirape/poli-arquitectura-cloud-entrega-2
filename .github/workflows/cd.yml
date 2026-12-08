@@ -1,0 +1,108 @@
+# Entrega continua (Entrega 3): build -> Artifact Registry -> canary en Cloud Run.
+#
+# - Compuerta: reutiliza ci.yml; si algo falla, no se despliega.
+# - Autenticación: Workload Identity Federation (sin llaves). El proveedor solo
+#   acepta tokens de este repositorio y de la rama main.
+# - Artefacto inmutable: la imagen se construye UNA vez y se despliega por digest.
+# - Estrategia: la ingesta (servicio que recibe tráfico del sistema académico)
+#   sale en canary 10 % -> 50 % -> 100 % con análisis de métricas y rollback
+#   automático (codigo/scripts/canary/canary.sh). Los consumidores internos
+#   (aprovisionador y barrido) se actualizan después, solo si el canary pasó.
+# - Prueba de rollback: ejecución manual con falla_simulada (p. ej. error:0.3),
+#   que crea una revisión defectuosa a propósito.
+#
+# Configuración (variables del repositorio, no son secretos):
+#   GCP_PROJECT_ID, GCP_REGION, WIF_PROVIDER, WIF_SERVICE_ACCOUNT
+name: cd
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "codigo/funciones-novedades/**"
+      - "codigo/scripts/canary/**"
+      - ".github/workflows/cd.yml"
+  workflow_dispatch:
+    inputs:
+      falla_simulada:
+        description: "Inyectar falla en la revisión canary (vacío = release normal; p. ej. error:0.3 o latencia:1500)"
+        required: false
+        default: ""
+      pasos:
+        description: "Porcentajes del canary"
+        required: false
+        default: "10 50 100"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-dev
+  cancel-in-progress: false # nunca cortar un canary a la mitad
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  desplegar:
+    name: Build, publicación y canary (dev)
+    needs: [ci]
+    if: ${{ vars.WIF_PROVIDER != '' }} # sin laboratorio configurado, solo corre la CI
+    runs-on: ubuntu-24.04
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write # token OIDC para WIF
+    env:
+      PROYECTO: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      IMAGEN: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/funciones/funciones-novedades
+      SERVICIO: fn-ingesta-novedades
+      FALLA: ${{ inputs.falla_simulada }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Autenticación en GCP por WIF (sin llaves)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.WIF_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build y push (tag = sha del commit; se despliega por digest)
+        id: imagen
+        run: |
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build -t "$IMAGEN:${GITHUB_SHA::7}" codigo/funciones-novedades
+          docker push "$IMAGEN:${GITHUB_SHA::7}"
+          DIGEST="$(gcloud artifacts docker images describe "$IMAGEN:${GITHUB_SHA::7}" --format='value(image_summary.digest)')"
+          echo "ref=$IMAGEN@$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "Imagen: $IMAGEN@$DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Nueva revisión de la ingesta SIN tráfico (etiqueta canary)
+        id: revision
+        run: |
+          if [ -n "$FALLA" ]; then ENV_FLAG="--update-env-vars=FALLA_SIMULADA=$FALLA"; else ENV_FLAG="--remove-env-vars=FALLA_SIMULADA"; fi
+          gcloud run deploy "$SERVICIO" --project="$PROYECTO" --region="$REGION" \
+            --image="${{ steps.imagen.outputs.ref }}" --no-traffic --tag=canary "$ENV_FLAG" --quiet
+          REV="$(gcloud run services describe "$SERVICIO" --project="$PROYECTO" --region="$REGION" --format='value(status.latestCreatedRevisionName)')"
+          echo "nombre=$REV" >> "$GITHUB_OUTPUT"
+          echo "Revisión canary: $REV (falla simulada: ${FALLA:-ninguna})" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Canary con análisis y rollback automático
+        run: |
+          SALIDA=canary-evidencia bash codigo/scripts/canary/canary.sh "$SERVICIO" "${{ steps.revision.outputs.nombre }}" "${{ inputs.pasos || '10 50 100' }}"
+
+      - name: Consumidores internos (solo si el canary pasó)
+        run: |
+          for s in fn-aprovisionador fn-barrido-pendientes; do
+            gcloud run deploy "$s" --project="$PROYECTO" --region="$REGION" \
+              --image="${{ steps.imagen.outputs.ref }}" --remove-env-vars=FALLA_SIMULADA --quiet
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidencia-canary
+          path: canary-evidencia/
